@@ -27,16 +27,27 @@ void test_median_rejects_outlier() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.1f, core_median(a, 5));
 }
 void test_median_empty() { TEST_ASSERT_EQUAL_FLOAT(-1.0f, core_median(NULL, 0)); }
-void test_payload() {
+void test_detect_hysteresis() {
+  TEST_ASSERT_FALSE(core_detect(false, -1.0f, 30, 40));  // nothing in range
+  TEST_ASSERT_FALSE(core_detect(false, 35.0f, 30, 40));  // not close enough yet
+  TEST_ASSERT_TRUE(core_detect(false, 20.0f, 30, 40));   // train arrives
+  TEST_ASSERT_TRUE(core_detect(true, 35.0f, 30, 40));    // stays in band
+  TEST_ASSERT_FALSE(core_detect(true, 45.0f, 30, 40));   // gone
+  TEST_ASSERT_FALSE(core_detect(true, -1.0f, 30, 40));   // no echo -> clear
+}
+void test_train_payload() {
   char buf[96];
-  size_t n = core_build_payload(buf, sizeof(buf), "2025-01-01T00:00:00Z", 42.34f);
+  size_t n = core_build_train_payload(buf, sizeof(buf), "esp32-1", true,
+                                      1709572232123456789ULL);
   TEST_ASSERT_GREATER_THAN(0, n);
   TEST_ASSERT_EQUAL_STRING(
-      "{\"ts\":\"2025-01-01T00:00:00Z\",\"distance_cm\":42.3}", buf);
+      "{\"device\":\"esp32-1\",\"detected\":true,\"timestamp\":1709572232123456789}", buf);
+  core_build_train_payload(buf, sizeof(buf), "esp32-1", false, 1);
+  TEST_ASSERT_EQUAL_STRING("{\"device\":\"esp32-1\",\"detected\":false,\"timestamp\":1}", buf);
 }
-void test_payload_too_small() {
+void test_train_payload_too_small() {
   char buf[8];
-  TEST_ASSERT_EQUAL(0, core_build_payload(buf, sizeof(buf), "x", 1.0f));
+  TEST_ASSERT_EQUAL(0, core_build_train_payload(buf, sizeof(buf), "x", true, 1));
 }
 void test_interval_parse() {
   TEST_ASSERT_EQUAL(1500, core_parse_interval("1500", 4));
@@ -54,8 +65,9 @@ int main() {
   RUN_TEST(test_median_odd_even);
   RUN_TEST(test_median_rejects_outlier);
   RUN_TEST(test_median_empty);
-  RUN_TEST(test_payload);
-  RUN_TEST(test_payload_too_small);
+  RUN_TEST(test_detect_hysteresis);
+  RUN_TEST(test_train_payload);
+  RUN_TEST(test_train_payload_too_small);
   RUN_TEST(test_interval_parse);
   return UNITY_END();
 }

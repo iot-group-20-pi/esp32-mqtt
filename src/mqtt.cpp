@@ -11,6 +11,7 @@ static WiFiClientSecure net;
 static PubSubClient client(net);
 static String clientId;
 static unsigned long newInterval = 0;
+static bool reconnected = false;
 static unsigned long lastAttempt = 0;
 static unsigned long backoff = 1000;
 
@@ -68,6 +69,7 @@ bool mqtt_loop() {
       backoff = 1000;
       client.publish(TOPIC_STATUS, "online", true);
       client.subscribe(TOPIC_CMD);
+      reconnected = true;
     } else {
       char err[100];
       net.lastError(err, sizeof(err));
@@ -87,5 +89,11 @@ bool mqtt_publish(const char *topic, const char *payload, bool retain) {
 unsigned long mqtt_take_interval() {
   unsigned long v = newInterval;
   newInterval = 0;
+  return v;
+}
+
+bool mqtt_take_reconnected() {
+  bool v = reconnected;
+  reconnected = false;
   return v;
 }

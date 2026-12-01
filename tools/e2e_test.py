@@ -6,15 +6,15 @@
   [MQTT_CACERTS=path/to/ca.pem]   # omit to use system trust store
   python tools/e2e_test.py
 
-Checks: status=online, >=3 distance messages with valid JSON/range,
-and that the interval command (cmd topic) changes the publish rate.
+Checks: status=online and valid train payloads, then asks you to put an
+object in front of the sensor and remove it, expecting detected true -> false.
 Exit code 0 = pass.
 """
 import json, os, sys, time
 import paho.mqtt.client as mqtt
 
 E = os.environ
-TOP_D, TOP_S, TOP_C = "esp32/hcsr04/distance", "esp32/hcsr04/status", "esp32/hcsr04/cmd"
+TOP_D, TOP_S = "train", "esp32/hcsr04/status"
 
 msgs, status = [], []
 
@@ -41,26 +41,31 @@ def check(name, ok, info=""):
     print(("PASS" if ok else "FAIL"), name, info)
     if not ok: fails.append(name)
 
-time.sleep(8)
-check("status online", "online" in status, str(status))
-check(">=3 distance msgs", len(msgs) >= 3, f"got {len(msgs)}")
-for _, p in msgs:
+def valid(p):
     try:
         d = json.loads(p)
-        ok = 2 <= d["distance_cm"] <= 400 and d["ts"].endswith("Z")
+        return (set(d) == {"device", "detected", "timestamp"}
+                and isinstance(d["detected"], bool)
+                and isinstance(d["timestamp"], int)
+                and abs(d["timestamp"] / 1e9 - time.time()) < 300)
     except Exception:
-        ok = False
-    if not ok:
-        check("payload valid", False, p); break
-else:
-    check("payload valid", True)
+        return False
 
-# interval command: 3000 ms -> expect ~2s gap > default 1s (+ read time)
-c.publish(TOP_C, "3000", qos=1).wait_for_publish()
-time.sleep(3); msgs.clear(); time.sleep(10)
-ts = [t for t, _ in msgs]
-gaps = [b - a for a, b in zip(ts, ts[1:])]
-check("interval cmd applied", bool(gaps) and min(gaps) > 2.5, f"gaps={gaps}")
-c.publish(TOP_C, "1000", qos=1).wait_for_publish()  # restore
+time.sleep(5)
+check("status online", "online" in status, str(status))
+bad = [p for _, p in msgs if not valid(p)]
+check("payloads valid", not bad, str(bad))
+
+for want in (True, False):
+    print(f"--> {'PLACE an object close to' if want else 'REMOVE the object from'} the sensor (30 s)")
+    msgs.clear()
+    end, got = time.time() + 30, None
+    while time.time() < end and got is None:
+        for _, p in list(msgs):
+            if valid(p) and json.loads(p)["detected"] is want:
+                got = p
+        time.sleep(0.2)
+    check(f"detected={want}", got is not None, got or "")
+
 c.loop_stop()
 sys.exit(1 if fails else 0)

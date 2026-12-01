@@ -23,8 +23,16 @@ float core_median(const float *v, size_t n) {
   return (n % 2) ? t[n / 2] : (t[n / 2 - 1] + t[n / 2]) / 2.0f;
 }
 
-size_t core_build_payload(char *buf, size_t len, const char *iso_ts, float cm) {
-  int n = snprintf(buf, len, "{\"ts\":\"%s\",\"distance_cm\":%.1f}", iso_ts, cm);
+bool core_detect(bool prev, float cm, float on_cm, float off_cm) {
+  if (cm < 0) return false;
+  if (prev) return cm <= off_cm;
+  return cm < on_cm;
+}
+
+size_t core_build_train_payload(char *buf, size_t len, const char *device,
+                                bool detected, uint64_t ts_ns) {
+  int n = snprintf(buf, len, "{\"device\":\"%s\",\"detected\":%s,\"timestamp\":%llu}",
+                   device, detected ? "true" : "false", (unsigned long long)ts_ns);
   return (n > 0 && (size_t)n < len) ? (size_t)n : 0;
 }
 
