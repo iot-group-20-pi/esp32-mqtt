@@ -26,5 +26,11 @@ float sensor_read_cm() {
     if (cm > 0) v[n++] = cm;
     delay(SAMPLE_GAP_MS);
   }
-  return n ? core_median(v, n) : -1.0f;
+  float cm = core_consistent_median(v, n, MIN_VALID_SAMPLES, MAX_SAMPLE_SPREAD_CM);
+  if (n > 0) {  // log raw pings so ghost readings are visible
+    Serial.printf("pings(%u valid):", (unsigned)n);
+    for (size_t i = 0; i < n; i++) Serial.printf(" %.1f", v[i]);
+    Serial.printf(" -> %.1f\n", cm);
+  }
+  return cm;
 }

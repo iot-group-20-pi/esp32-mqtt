@@ -26,6 +26,14 @@ void test_median_rejects_outlier() {
   float a[] = {20.0f, 20.2f, 399.0f, 19.9f, 20.1f};
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.1f, core_median(a, 5));
 }
+void test_consistent_median() {
+  float good[] = {20.0f, 20.5f, 19.8f};
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f, core_consistent_median(good, 3, 3, 3.0f));
+  float noise[] = {4.1f, 17.3f, 9.6f};  // random ghost pulses
+  TEST_ASSERT_EQUAL_FLOAT(-1.0f, core_consistent_median(noise, 3, 3, 3.0f));
+  float few[] = {20.0f, 20.1f};
+  TEST_ASSERT_EQUAL_FLOAT(-1.0f, core_consistent_median(few, 2, 3, 3.0f));
+}
 void test_median_empty() { TEST_ASSERT_EQUAL_FLOAT(-1.0f, core_median(NULL, 0)); }
 void test_detect_hysteresis() {
   TEST_ASSERT_FALSE(core_detect(false, -1.0f, 30, 40));  // nothing in range
@@ -34,6 +42,37 @@ void test_detect_hysteresis() {
   TEST_ASSERT_TRUE(core_detect(true, 35.0f, 30, 40));    // stays in band
   TEST_ASSERT_FALSE(core_detect(true, 45.0f, 30, 40));   // gone
   TEST_ASSERT_FALSE(core_detect(true, -1.0f, 30, 40));   // no echo -> clear
+}
+static const core_debounce_cfg_t CFG = {30, 40, 2, 3, 5};
+
+void test_debounce_single_spike_ignored() {
+  core_debounce_t d = {};
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, 20));  // 1 near reading: not yet
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, 100));  // streak broken
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, 20));
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, -1));   // miss breaks streak too
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, 20));
+  TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, 20));    // 2 in a row -> detected
+}
+void test_debounce_clear_needs_streak() {
+  core_debounce_t d = {};
+  core_debounce_update(&d, &CFG, 20);
+  core_debounce_update(&d, &CFG, 20);
+  TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, 100));   // 1 far
+  TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, 100));   // 2 far
+  TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, 20));    // back near: reset
+  core_debounce_update(&d, &CFG, 100);
+  core_debounce_update(&d, &CFG, 100);
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, 100));  // 3 far in a row -> cleared
+}
+void test_debounce_miss_holds_state() {
+  core_debounce_t d = {};
+  core_debounce_update(&d, &CFG, 20);
+  core_debounce_update(&d, &CFG, 20);
+  for (int i = 0; i < 4; i++) TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, -1));
+  TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, 25));    // valid reading resets misses
+  for (int i = 0; i < 4; i++) TEST_ASSERT_TRUE(core_debounce_update(&d, &CFG, -1));
+  TEST_ASSERT_FALSE(core_debounce_update(&d, &CFG, -1));   // 5th miss in a row -> cleared
 }
 void test_train_payload() {
   char buf[96];
@@ -65,7 +104,11 @@ int main() {
   RUN_TEST(test_median_odd_even);
   RUN_TEST(test_median_rejects_outlier);
   RUN_TEST(test_median_empty);
+  RUN_TEST(test_consistent_median);
   RUN_TEST(test_detect_hysteresis);
+  RUN_TEST(test_debounce_single_spike_ignored);
+  RUN_TEST(test_debounce_clear_needs_streak);
+  RUN_TEST(test_debounce_miss_holds_state);
   RUN_TEST(test_train_payload);
   RUN_TEST(test_train_payload_too_small);
   RUN_TEST(test_interval_parse);

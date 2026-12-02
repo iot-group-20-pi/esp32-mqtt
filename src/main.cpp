@@ -8,6 +8,9 @@
 static unsigned long interval = PUBLISH_INTERVAL_MS;
 static unsigned long last = 0;
 static bool detected = false;
+static core_debounce_t debounce = {};
+static const core_debounce_cfg_t DEBOUNCE_CFG = {
+    DETECT_ON_CM, DETECT_OFF_CM, DETECT_ON_READINGS, DETECT_OFF_READINGS, DETECT_MISS_READINGS};
 static bool published = false;  // state on broker matches `detected`
 static unsigned long lastPublish = 0;
 
@@ -36,7 +39,7 @@ void loop() {
   last = millis();
 
   float cm = sensor_read_cm();  // blocks ~SAMPLES*GAP ms; -1 = nothing in range
-  bool d = core_detect(detected, cm, DETECT_ON_CM, DETECT_OFF_CM);
+  bool d = core_debounce_update(&debounce, &DEBOUNCE_CFG, cm);
   if (d != detected) {
     detected = d;
     published = false;
