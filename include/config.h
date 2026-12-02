@@ -21,8 +21,6 @@
 #define MIN_VALID_SAMPLES 3
 // ...and those pings must agree within this many cm (noise pulses are random).
 #define MAX_SAMPLE_SPREAD_CM 3.0f
-// Re-publish current state at least this often even without a change.
-#define TRAIN_REFRESH_MS 60000UL
 
 #define TOPIC_TRAIN "train"  // schema: docs/schema/train.md
 #define TOPIC_STATUS "esp32/hcsr04/status"

@@ -11,8 +11,7 @@ static bool detected = false;
 static core_debounce_t debounce = {};
 static const core_debounce_cfg_t DEBOUNCE_CFG = {
     DETECT_ON_CM, DETECT_OFF_CM, DETECT_ON_READINGS, DETECT_OFF_READINGS, DETECT_MISS_READINGS};
-static bool published = false;  // state on broker matches `detected`
-static unsigned long lastPublish = 0;
+static uint64_t pendingTs = 0;  // detection waiting to be published (0 = none)
 
 // Current UTC time in unix nanoseconds, or 0 if the clock is not synced.
 static uint64_t now_ns() {
@@ -31,7 +30,7 @@ void setup() {
 
 void loop() {
   bool ok = mqtt_loop();
-  if (mqtt_take_reconnected()) published = false;  // resend state after reconnect
+  mqtt_take_reconnected();  // nothing to resend: only detections are published
   unsigned long v = mqtt_take_interval();
   if (v) interval = v;
 
@@ -40,25 +39,19 @@ void loop() {
 
   float cm = sensor_read_cm();  // blocks ~SAMPLES*GAP ms; -1 = nothing in range
   bool d = core_debounce_update(&debounce, &DEBOUNCE_CFG, cm);
-  if (d != detected) {
-    detected = d;
-    published = false;
+  if (d && !detected) {  // new detection: publish once
+    pendingTs = now_ns();
+    if (!pendingTs) Serial.println("clock not synced, detection not published");
   }
+  detected = d;
   Serial.printf("distance %.1f cm, detected=%d\n", cm, detected);
 
-  if (published && millis() - lastPublish < TRAIN_REFRESH_MS) return;
-  if (!ok) return;
-  uint64_t ts = now_ns();
-  if (!ts) {
-    Serial.println("clock not synced, skip publish");
-    return;
-  }
-
+  // Kept until sent, so a detection during an MQTT outage goes out on reconnect.
+  if (!pendingTs || !ok) return;
   char payload[96];
-  if (core_build_train_payload(payload, sizeof(payload), DEVICE_ID, detected, ts) &&
+  if (core_build_train_payload(payload, sizeof(payload), DEVICE_ID, true, pendingTs) &&
       mqtt_publish(TOPIC_TRAIN, payload)) {
     Serial.printf("-> %s %s\n", TOPIC_TRAIN, payload);
-    published = true;
-    lastPublish = millis();
+    pendingTs = 0;
   }
 }
